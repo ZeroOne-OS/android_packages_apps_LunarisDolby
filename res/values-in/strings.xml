@@ -274,4 +274,6 @@
     <string name="bt_lhdc_ll_summary">Delay lebih kecil untuk game dan video, perlu dukungan headphone</string>
     <string name="bt_aac_vbr">Bit rate variabel AAC</string>
     <string name="bt_aac_vbr_summary">Biarkan encoder mengubah bit rate mengikuti musik</string>
+    <string name="eq_lab_also_active">EQ / koreksi Sound Lab juga sedang membentuk suara</string>
+    <string name="lab_dolby_geq_also_active">Equalizer grafis Dolby juga aktif pada profil ini</string>
 </resources>

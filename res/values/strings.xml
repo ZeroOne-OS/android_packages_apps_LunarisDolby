@@ -293,4 +293,6 @@
     <string name="bt_lhdc_ll_summary">Less delay for games and video, needs headphone support</string>
     <string name="bt_aac_vbr">AAC variable bit rate</string>
     <string name="bt_aac_vbr_summary">Let the encoder change the bit rate with the music</string>
+    <string name="eq_lab_also_active">Sound Lab EQ / correction is also shaping audio</string>
+    <string name="lab_dolby_geq_also_active">Dolby Graphic Equalizer is also active on this profile</string>
 </resources>

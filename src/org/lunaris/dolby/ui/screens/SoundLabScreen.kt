@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +40,7 @@ import android.bluetooth.BluetoothCodecConfig
 import org.lunaris.dolby.audio.BluetoothAudio
 import org.lunaris.dolby.audio.CorrectionParser
 import org.lunaris.dolby.audio.SoundLab
+import org.lunaris.dolby.data.DolbyRepository
 import org.lunaris.dolby.ui.components.*
 import org.lunaris.dolby.ui.viewmodel.LabViewModel
 import org.lunaris.dolby.utils.*
@@ -89,6 +91,13 @@ fun SoundLabScreen(
                 userPresets = userPresets,
                 bluetooth = bluetooth,
                 viewModel = viewModel,
+                onOpenEqualizer = {
+                    navController.navigate("equalizer") {
+                        popUpTo("settings") { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
                 modifier = Modifier.padding(paddingValues)
             )
 
@@ -143,13 +152,20 @@ private fun SoundLabContent(
     userPresets: List<SoundLab.UserPreset>,
     bluetooth: BluetoothAudio.State,
     viewModel: LabViewModel,
+    onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val dolbyGeqActive = remember(context, state.enabled) {
+        val repo = DolbyRepository.getOrNull(context)
+        val profile = repo?.getCurrentProfile() ?: 0
+        repo != null && repo.getDolbyEnabled() && profile != 0 && repo.getGeqEnabled(profile)
+    }
     val correction = corrections.firstOrNull { it.id == state.correctionId }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -159,6 +175,43 @@ private fun SoundLabContent(
                 correctionName = correction?.name,
                 onEnabledChange = viewModel::setEnabled
             )
+        }
+
+        if (state.enabled && dolbyGeqActive) {
+            item {
+                Surface(
+                    onClick = onOpenEqualizer,
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.lab_dolby_geq_also_active),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -224,10 +277,6 @@ private fun SoundLabContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(70.dp))
         }
     }
 }

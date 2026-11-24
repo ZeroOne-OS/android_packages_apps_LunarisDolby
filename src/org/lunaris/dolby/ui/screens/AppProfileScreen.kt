@@ -169,9 +169,16 @@ fun AppProfileScreen(
                             }
                         }
                     }
-                    val filteredApps = state.apps.filter { app ->
-                        app.appName.contains(searchQuery, ignoreCase = true) ||
-                        app.packageName.contains(searchQuery, ignoreCase = true)
+                    val filteredApps = remember(state.apps, searchQuery) {
+                        val q = searchQuery.trim()
+                        if (q.isEmpty()) {
+                            state.apps
+                        } else {
+                            state.apps.filter { app ->
+                                app.appName.contains(q, ignoreCase = true) ||
+                                    app.packageName.contains(q, ignoreCase = true)
+                            }
+                        }
                     }
 
                     if (filteredApps.isEmpty()) {
@@ -255,8 +262,8 @@ fun AppProfileScreen(
 
     if (showClearAllDialog) {
         ModernConfirmDialog(
-            title = "Clear All App Profiles",
-            message = "This will remove all per-app profile assignments. Apps will use the default profile.",
+            title = stringResource(R.string.app_profiles_clear_all),
+            message = stringResource(R.string.app_profiles_clear_all_message),
             icon = Icons.Default.ClearAll,
             onConfirm = {
                 viewModel.clearAllAppProfiles()
@@ -294,8 +301,11 @@ private fun AppProfileItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             app.icon?.let { icon ->
+                val iconBitmap = remember(app.packageName, icon) {
+                    icon.toBitmap(96, 96).asImageBitmap()
+                }
                 Image(
-                    bitmap = icon.toBitmap().asImageBitmap(),
+                    bitmap = iconBitmap,
                     contentDescription = app.appName,
                     modifier = Modifier
                         .size(48.dp)
@@ -314,11 +324,12 @@ private fun AppProfileItem(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 
+                val defaultLabel = stringResource(R.string.app_profiles_default)
                 val currentProfileName = if (app.assignedProfile >= 0) {
                     val index = profileValues.indexOfFirst { it.toInt() == app.assignedProfile }
-                    if (index >= 0) profiles[index] else "Default"
+                    if (index >= 0) profiles[index] else defaultLabel
                 } else {
-                    "Default"
+                    defaultLabel
                 }
                 
                 Text(

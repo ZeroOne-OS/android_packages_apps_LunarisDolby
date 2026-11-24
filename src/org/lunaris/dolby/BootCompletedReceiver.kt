@@ -20,6 +20,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED -> {
+                if (initialized) return
+                initialized = true
                 try {
                     DolbyEffectService.start(context)
                     SoundLab.applySaved(context)
@@ -29,6 +31,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                         AppProfileMonitorService.startMonitoring(context)
                     }
                 } catch (e: Exception) {
+                    initialized = false
                     Log.e(TAG, "Failed to initialize Dolby", e)
                 }
             }
@@ -37,5 +40,6 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "Dolby-Boot"
+        @Volatile private var initialized = false
     }
 }
