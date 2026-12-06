@@ -45,6 +45,8 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
     val volumeLevelerSupported = context.resources.getBoolean(R.bool.dolby_volume_leveler_supported)
     
     private var isReleased = false
+    @Volatile
+    private var callOrEarpieceBypass = false
     
     private var cachedPresets: List<EqualizerPreset>? = null
     private val presetCacheLock = Any()
@@ -70,7 +72,11 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
                 DolbyConstants.dlog(TAG, "Lost audio effect control, recreating")
                 dolbyEffect.release()
                 dolbyEffect = createDolbyEffect()
-                restoreSavedProfileIfNeeded()
+                if (callOrEarpieceBypass) {
+                    dolbyEffect.dsOn = false
+                } else {
+                    restoreSavedProfileIfNeeded()
+                }
             }
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error checking effect: ${e.message}")
@@ -164,6 +170,22 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
         }
     }
 
+    fun setCallOrEarpieceBypass(bypass: Boolean) {
+        if (isReleased || callOrEarpieceBypass == bypass) return
+        callOrEarpieceBypass = bypass
+        Log.d(TAG, "Call/earpiece Dolby bypass: $bypass")
+        if (bypass) {
+            try {
+                checkEffect()
+                dolbyEffect.dsOn = false
+            } catch (e: Exception) {
+                Log.w(TAG, "Error bypassing Dolby for call/earpiece: ${e.message}")
+            }
+        } else {
+            applySavedState()
+        }
+    }
+
     fun applySavedState() {
         if (isReleased) return
 
@@ -172,6 +194,10 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
         // output device change, so a failed attempt is only logged.
         try {
             checkEffect()
+            if (callOrEarpieceBypass) {
+                dolbyEffect.dsOn = false
+                return
+            }
             val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
             dolbyEffect.dsOn = enabled
             if (enabled) {
@@ -199,6 +225,9 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
     }
 
     fun getDolbyEnabled(): Boolean {
+        if (callOrEarpieceBypass) {
+            return defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
+        }
         return try {
             dolbyEffect.dsOn
         } catch (e: Exception) {
@@ -211,9 +240,9 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
         if (isReleased) return
         
         try {
-            checkEffect()
-            dolbyEffect.dsOn = enabled
             defaultPrefs.edit().putBoolean(DolbyConstants.PREF_ENABLE, enabled).apply()
+            checkEffect()
+            dolbyEffect.dsOn = if (callOrEarpieceBypass) false else enabled
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error setting Dolby enabled: ${e.message}")
         }

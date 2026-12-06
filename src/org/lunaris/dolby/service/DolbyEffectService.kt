@@ -33,6 +33,12 @@ class DolbyEffectService : Service() {
     private lateinit var deviceStateManager: DeviceStateManager
     private var previousActiveDevice: AudioDeviceInfo? = null
     private var playing = false
+    private var earpiecePlaybackActive = false
+
+    private val modeChangedListener = AudioManager.OnModeChangedListener { mode ->
+        Log.d(TAG, "Audio mode changed: $mode")
+        updateCallOrEarpieceBypass(mode)
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
@@ -58,12 +64,29 @@ class DolbyEffectService : Service() {
             // Once when playback starts after silence. The callback fires on every change of any
             // player (a notification sound, a game's streams, a pause), and each apply wrote the
             // whole profile to the DAP effect again while audio was playing.
-            val isActive = configs?.any { it.isActive } == true
+            val activeConfigs = configs?.filter { it.isActive }.orEmpty()
+            val isActive = activeConfigs.isNotEmpty()
+            earpiecePlaybackActive = activeConfigs.any { cfg ->
+                cfg.audioDeviceInfos.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+            updateCallOrEarpieceBypass(audioManager.mode)
             if (isActive && !playing) {
                 repository.applySavedState()
             }
             playing = isActive
         }
+    }
+
+    private fun isCallAudioMode(mode: Int): Boolean =
+        mode == AudioManager.MODE_IN_CALL ||
+        mode == AudioManager.MODE_IN_COMMUNICATION ||
+        mode == AudioManager.MODE_CALL_SCREENING ||
+        mode == AudioManager.MODE_CALL_REDIRECT ||
+        mode == AudioManager.MODE_COMMUNICATION_REDIRECT
+
+    private fun updateCallOrEarpieceBypass(mode: Int) {
+        val shouldBypass = isCallAudioMode(mode) || earpiecePlaybackActive
+        repository.setCallOrEarpieceBypass(shouldBypass)
     }
 
     override fun onCreate() {
@@ -73,6 +96,11 @@ class DolbyEffectService : Service() {
             return
         }
         deviceStateManager = DeviceStateManager(this)
+        earpiecePlaybackActive = audioManager.activePlaybackConfigurations
+            .filter { it.isActive }
+            .any { cfg -> cfg.audioDeviceInfos.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } }
+        updateCallOrEarpieceBypass(audioManager.mode)
+
         val currentDevice = getCurrentOutputDevice()
         if (currentDevice != null) {
             previousActiveDevice = currentDevice
@@ -87,6 +115,7 @@ class DolbyEffectService : Service() {
             repository.applySavedState()
         }
 
+        audioManager.addOnModeChangedListener(mainExecutor, modeChangedListener)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler)
         audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
         Log.d(TAG, "Dolby effect service created")
@@ -163,8 +192,10 @@ class DolbyEffectService : Service() {
                 deviceStateManager.saveSnapshot(key, repository)
             }
         }
+        audioManager.removeOnModeChangedListener(modeChangedListener)
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         audioManager.unregisterAudioPlaybackCallback(playbackCallback)
+        repository.setCallOrEarpieceBypass(false)
         handler.removeCallbacksAndMessages(null)
         Log.d(TAG, "Dolby effect service destroyed")
     }
