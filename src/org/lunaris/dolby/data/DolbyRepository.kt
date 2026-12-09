@@ -47,6 +47,10 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
     private var isReleased = false
     @Volatile
     private var callOrEarpieceBypass = false
+    // The DAP effect is global, so the leveler also raised notification and system sounds to
+    // the loudness it keeps for media. It only runs while media plays (see DolbyEffectService).
+    @Volatile
+    private var levelerSuppressed = false
     
     private var cachedPresets: List<EqualizerPreset>? = null
     private val presetCacheLock = Any()
@@ -126,7 +130,9 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
             
             if (volumeLevelerSupported) {
                 val volumeLeveler = prefs.getBoolean(DolbyConstants.PREF_VOLUME, false)
-                dolbyEffect.setDapParameter(DsParam.VOLUME_LEVELER_ENABLE, volumeLeveler, profile)
+                dolbyEffect.setDapParameter(
+                    DsParam.VOLUME_LEVELER_ENABLE, volumeLeveler && !levelerSuppressed, profile
+                )
             }
 
             applyTuningExtras(prefs, profile)
@@ -167,6 +173,20 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
             apply(DolbyConstants.PREF_VOLUME_LEVELER_AMOUNT, DsParam.VOLUME_LEVELER_AMOUNT) {
                 prefs.getInt(DolbyConstants.PREF_VOLUME_LEVELER_AMOUNT, 0)
             }
+        }
+    }
+
+    fun setLevelerSuppressed(suppressed: Boolean) {
+        if (!volumeLevelerSupported || isReleased || levelerSuppressed == suppressed) return
+        levelerSuppressed = suppressed
+        try {
+            checkEffect()
+            val profile = getCurrentProfile()
+            if (!getProfilePrefs(profile).getBoolean(DolbyConstants.PREF_VOLUME, false)) return
+            dolbyEffect.setDapParameter(DsParam.VOLUME_LEVELER_ENABLE, !suppressed, profile)
+            DolbyConstants.dlog(TAG, "Volume leveler suppressed: $suppressed")
+        } catch (e: Exception) {
+            DolbyConstants.dlog(TAG, "Error updating volume leveler: ${e.message}")
         }
     }
 
@@ -506,6 +526,10 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
 
     fun getVolumeLevelerEnabled(profile: Int): Boolean {
         if (!volumeLevelerSupported) return false
+        // While suppressed the effect reports off; show what the user chose.
+        if (levelerSuppressed) {
+            return getProfilePrefs(profile).getBoolean(DolbyConstants.PREF_VOLUME, false)
+        }
         return try {
             dolbyEffect.getDapParameterBool(DsParam.VOLUME_LEVELER_ENABLE, profile)
         } catch (e: Exception) {
@@ -519,7 +543,9 @@ class DolbyRepository private constructor(private val context: Context) : AutoCl
         
         try {
             checkEffect()
-            dolbyEffect.setDapParameter(DsParam.VOLUME_LEVELER_ENABLE, enabled, profile)
+            dolbyEffect.setDapParameter(
+                DsParam.VOLUME_LEVELER_ENABLE, enabled && !levelerSuppressed, profile
+            )
             getProfilePrefs(profile).edit().putBoolean(DolbyConstants.PREF_VOLUME, enabled).apply()
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error setting volume leveler: ${e.message}")

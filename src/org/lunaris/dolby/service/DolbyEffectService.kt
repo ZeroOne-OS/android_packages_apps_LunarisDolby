@@ -8,6 +8,7 @@ package org.lunaris.dolby.service
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -70,11 +71,19 @@ class DolbyEffectService : Service() {
                 cfg.audioDeviceInfos.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
             }
             updateCallOrEarpieceBypass(audioManager.mode)
+            updateLeveler(activeConfigs)
             if (isActive && !playing) {
                 repository.applySavedState()
             }
             playing = isActive
         }
+    }
+
+    // Leave the leveler on only while something other than short system sounds plays, so a
+    // notification, ringtone or alarm on its own keeps the loudness the user set for it.
+    private fun updateLeveler(activeConfigs: List<AudioPlaybackConfiguration>) {
+        val mediaActive = activeConfigs.any { it.audioAttributes.usage !in SYSTEM_SOUND_USAGES }
+        repository.setLevelerSuppressed(!mediaActive)
     }
 
     private fun isCallAudioMode(mode: Int): Boolean =
@@ -100,6 +109,7 @@ class DolbyEffectService : Service() {
             .filter { it.isActive }
             .any { cfg -> cfg.audioDeviceInfos.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } }
         updateCallOrEarpieceBypass(audioManager.mode)
+        updateLeveler(audioManager.activePlaybackConfigurations.filter { it.isActive })
 
         val currentDevice = getCurrentOutputDevice()
         if (currentDevice != null) {
@@ -196,6 +206,7 @@ class DolbyEffectService : Service() {
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         audioManager.unregisterAudioPlaybackCallback(playbackCallback)
         repository.setCallOrEarpieceBypass(false)
+        repository.setLevelerSuppressed(false)
         handler.removeCallbacksAndMessages(null)
         Log.d(TAG, "Dolby effect service destroyed")
     }
@@ -204,6 +215,15 @@ class DolbyEffectService : Service() {
 
     companion object {
         private const val TAG = "DolbyEffectService"
+
+        private val SYSTEM_SOUND_USAGES = setOf(
+            AudioAttributes.USAGE_NOTIFICATION,
+            AudioAttributes.USAGE_NOTIFICATION_EVENT,
+            AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+            AudioAttributes.USAGE_ALARM,
+            AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+            AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
+        )
 
         fun start(context: Context) {
             val intent = Intent(context, DolbyEffectService::class.java)
